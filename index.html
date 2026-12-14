@@ -1,0 +1,1522 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Paediatric Diagnostic Web — Interactive Clinical Canvas</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- D3.js v7 for interactive force-directed web -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <!-- Google Font: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #090d16;
+            color: #f1f5f9;
+            overflow: hidden;
+            user-select: none;
+        }
+        /* Subtle animated radial mesh backdrop */
+        .canvas-bg {
+            background-image: 
+                radial-gradient(circle at 20% 25%, rgba(56, 189, 248, 0.08) 0%, transparent 45%),
+                radial-gradient(circle at 80% 75%, rgba(217, 70, 239, 0.08) 0%, transparent 45%),
+                radial-gradient(rgba(148, 163, 184, 0.12) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 28px 28px;
+        }
+        /* Custom Scrollbar for Inspector & Symptom Drawer */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.6);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(71, 85, 105, 0.7);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(100, 116, 139, 0.9);
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .node-group {
+            cursor: grab;
+            transition: opacity 0.25s ease;
+        }
+        .node-group:active {
+            cursor: grabbing;
+        }
+        .node-circle {
+            transition: r 0.2s ease, stroke-width 0.2s ease;
+        }
+        .node-group:hover .node-circle {
+            stroke: #ffffff;
+            stroke-width: 3px;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col">
+
+    <!-- Top Navigation & Control Header -->
+    <header class="z-20 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <!-- Brand / Title -->
+        <div class="flex items-center gap-2.5 shrink-0">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 via-indigo-500 to-fuchsia-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <circle cx="5" cy="6" r="2"></circle>
+                    <circle cx="19" cy="6" r="2"></circle>
+                    <circle cx="5" cy="18" r="2"></circle>
+                    <circle cx="19" cy="18" r="2"></circle>
+                    <path d="M6.7 7.4l3.5 3.1M17.3 7.4l-3.5 3.1M6.7 16.6l3.5-3.1M17.3 16.6l-3.5-3.1"></path>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-base sm:text-lg font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-slate-300">
+                    Paediatric Diagnostic Web
+                </h1>
+            </div>
+        </div>
+
+        <!-- View Mode Tabs (Core Proforma Web vs Rare & Syndromic Web vs Symptom-Wise Treatment) -->
+        <div id="mainTabsScroller" class="flex items-center gap-1 bg-slate-800/90 p-1 rounded-xl border border-slate-700/80 overflow-x-auto no-scrollbar max-w-full min-w-0">
+            <button id="tabCoreBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow transition whitespace-nowrap shrink-0">
+                Core Proforma Web
+            </button>
+            <button id="tabRareBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                <span class="w-2 h-2 rounded-full bg-fuchsia-400"></span>
+                <span>Rare & Syndromic Tab</span>
+            </button>
+            <button id="tabTreatmentBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                <span>Symptom-Wise Tx (OP Ghai)</span>
+            </button>
+        </div>
+
+        <!-- Search & Filter Controls -->
+        <div id="webControlsBar" class="flex flex-wrap items-center gap-2 flex-1 max-w-2xl justify-end">
+            <!-- Search Input -->
+            <div class="relative flex-1 min-w-[160px] max-w-xs">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <path d="m21 21-4.3-4.3"></path>
+                </svg>
+                <input id="searchInput" type="text" placeholder="Search symptom, stool, fever, Dx..." 
+                    class="w-full bg-slate-800/90 border border-slate-700 rounded-xl pl-9 pr-3 py-1.5 text-xs sm:text-sm text-slate-100 placeholder-slate-400 focus:outline-none focus:border-sky-500 transition">
+            </div>
+
+            <!-- System Domain Filter -->
+            <select id="categoryFilter" class="bg-slate-800/90 border border-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-sky-500 transition">
+                <option value="ALL">All Systems</option>
+                <option value="RESP">Respiratory</option>
+                <option value="GI">GI & Diarrhoea</option>
+                <option value="HEP">Jaundice & Hepatic</option>
+                <option value="CVS">Cardiovascular (CHD/CCF)</option>
+                <option value="FEV">Fever & Infections</option>
+                <option value="NUT">Nutrition, Dev & CP</option>
+                <option value="GEN">Syndromic & Antenatal</option>
+            </select>
+
+            <!-- Triage Builder Toggle -->
+            <button id="toggleTriageBtn" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs sm:text-sm font-semibold shadow-md shadow-emerald-900/30 flex items-center gap-1.5 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path d="M9 11l3 3L22 4"></path>
+                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                </svg>
+                <span>Symptom Builder</span>
+                <span id="selectedCountBadge" class="hidden bg-white text-emerald-900 text-[10px] font-extrabold px-1.5 py-0.2 rounded-full">0</span>
+            </button>
+
+            <!-- Reset View Button -->
+            <button id="resetZoomBtn" title="Reset Zoom & Selection" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                    <path d="M3 3v5h5"></path>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace Area -->
+    <main class="relative flex-1 min-h-0 flex overflow-hidden">
+
+        <!-- Interactive SVG Web Canvas -->
+        <div id="canvasContainer" class="relative flex-1 h-full canvas-bg">
+            <svg id="webSvg" class="w-full h-full block"></svg>
+
+            <!-- Floating Legend Card (Bottom Left) -->
+            <div id="legendCard" class="absolute bottom-4 left-4 z-10 bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-2xl p-3.5 shadow-xl max-w-xs transition-all duration-200">
+                <div class="flex items-center justify-between gap-3">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Web Legend</span>
+                    <button id="toggleLegendBtn" title="Minimize / Expand Legend" class="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white transition flex items-center gap-1 text-[11px] font-medium px-2">
+                        <span id="toggleLegendLabel">Hide</span>
+                        <svg id="toggleLegendIcon" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path d="m19 9-7 7-7-7"></path>
+                        </svg>
+                    </button>
+                </div>
+                <div id="legendBody" class="mt-2.5">
+                    <div class="text-[11px] text-slate-400 mb-2">Drag nodes • Scroll to zoom</div>
+                    <div class="space-y-1.5 text-xs">
+                        <div class="flex items-center gap-2">
+                            <span class="w-3.5 h-3.5 rounded-full bg-rose-500 ring-2 ring-rose-500/30 inline-block"></span>
+                            <span class="text-slate-200 font-medium">Diagnosis (Dx)</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-3.5 h-3.5 rounded-full bg-fuchsia-500 ring-2 ring-fuchsia-500/30 inline-block"></span>
+                            <span class="text-slate-200 font-medium">Rare / Genetic Syndrome (Rx)</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-3 h-3 rounded-full bg-sky-400 ring-2 ring-sky-400/30 inline-block"></span>
+                            <span class="text-slate-300">History Question / Chief Complaint</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-3 h-3 rounded-full bg-amber-400 ring-2 ring-amber-400/30 inline-block"></span>
+                            <span class="text-slate-300">Specific Character (Stool/Fever/Exam)</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-3 h-3 rounded-full bg-purple-400 ring-2 ring-purple-400/30 inline-block"></span>
+                            <span class="text-slate-300">Antenatal / Drug / Nutritional Trigger</span>
+                        </div>
+                    </div>
+                    <div class="mt-2.5 pt-2 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between gap-2">
+                        <span>Nodes: <strong id="statDiagnoses" class="text-rose-400">0</strong> Dx • <strong id="statQuestions" class="text-sky-400">0</strong> Cues</span>
+                        <span id="activeTabIndicator" class="text-indigo-400 font-semibold">Core View</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Floating Triage / Symptom Builder Drawer (Left Overlay) -->
+            <div id="triageDrawer" class="hidden absolute top-4 left-4 z-20 w-80 sm:w-96 max-h-[calc(100%-2rem)] bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+                <div class="p-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-800/50">
+                    <div>
+                        <h2 class="text-sm font-bold text-white flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                            Live Differential Builder
+                        </h2>
+                        <p class="text-[11px] text-slate-400">Toggle history findings to rank matching diagnoses</p>
+                    </div>
+                    <button id="closeTriageBtn" class="text-slate-400 hover:text-white p-1 rounded-lg">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path d="M18 6 6 18M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Ranked Results Box -->
+                <div id="triageResults" class="p-3 bg-slate-950/70 border-b border-slate-800 max-h-44 overflow-y-auto">
+                    <p class="text-xs text-slate-400 italic text-center py-2">Select clinical cues below to illuminate matching diagnoses on the web.</p>
+                </div>
+
+                <!-- Checkable Clinical Cues List -->
+                <div id="triageChecklist" class="p-3 overflow-y-auto space-y-1.5 flex-1 text-xs">
+                    <!-- Populated via JS -->
+                </div>
+
+                <div class="p-2.5 border-t border-slate-800 bg-slate-900 flex justify-between items-center">
+                    <button id="clearTriageBtn" class="text-xs text-slate-400 hover:text-rose-400 font-medium px-2 py-1">Clear All</button>
+                    <span class="text-[11px] text-slate-500">Based on Paediatric Proforma</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Symptom-Wise Treatment (OP Ghai Essential Pediatrics) View -->
+        <div id="treatmentView" class="hidden flex-1 h-full min-h-0 overflow-y-auto overscroll-contain touch-pan-y canvas-bg p-4 sm:p-6 pb-20">
+            <div class="max-w-6xl mx-auto space-y-6">
+                <!-- Header Banner -->
+                <div class="bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xl">
+                    <div>
+                        <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-bold uppercase tracking-wider mb-2">
+                            OP Ghai Essential Pediatrics & IMNCI Guidelines
+                        </div>
+                        <h2 class="text-xl sm:text-2xl font-extrabold text-white">Symptom-Wise Paediatric Management & Triage</h2>
+                        <p class="text-xs sm:text-sm text-slate-400 mt-1">Select a presenting symptom below to view red-flag danger signs, first-line therapy, drug dosages, and supportive care per OP Ghai.</p>
+                    </div>
+                    <!-- Symptom Filter Pills -->
+                    <div class="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full pb-1 sm:flex-wrap" id="txSymptomTabs">
+                        <button data-tx="fever" class="tx-pill px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 shadow transition whitespace-nowrap shrink-0">Fever & Sepsis</button>
+                        <button data-tx="cough" class="tx-pill px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white border border-slate-700 transition whitespace-nowrap shrink-0">Cough & Dyspnoea</button>
+                        <button data-tx="diarrhoea" class="tx-pill px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white border border-slate-700 transition whitespace-nowrap shrink-0">Acute Diarrhoea</button>
+                        <button data-tx="jaundice" class="tx-pill px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white border border-slate-700 transition whitespace-nowrap shrink-0">Jaundice & Hepatic</button>
+                        <button data-tx="cyanosis" class="tx-pill px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white border border-slate-700 transition whitespace-nowrap shrink-0">Cyanosis & CCF</button>
+                        <button data-tx="pem_cp" class="tx-pill px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white border border-slate-700 transition whitespace-nowrap shrink-0">SAM / PEM & CP</button>
+                    </div>
+                </div>
+
+                <!-- Dynamic Treatment Protocol Grid -->
+                <div id="txProtocolContent" class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                    <!-- Populated dynamically by JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Side Clinical Inspector Panel -->
+        <aside id="inspectorPanel" class="w-full sm:w-96 bg-slate-900/95 backdrop-blur-xl border-l border-slate-800 flex flex-col z-20 transition-all duration-300 absolute sm:relative inset-y-0 right-0 translate-x-full sm:translate-x-0">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+                <span id="nodeBadge" class="px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-slate-800 text-slate-300">
+                    Clinical Inspector
+                </span>
+                <button id="closeInspectorMobile" class="sm:hidden p-1.5 rounded-lg bg-slate-800 text-slate-300">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M18 6 6 18M6 6l12 12"></path>
+                    </svg>
+                </button>
+            </div>
+
+            <div id="inspectorContent" class="p-5 overflow-y-auto flex-1 space-y-5">
+                <!-- Default Welcome State -->
+                <div class="text-center py-10 space-y-3">
+                    <div class="w-14 h-14 mx-auto rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center text-sky-400">
+                        <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                            <path d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5"></path>
+                        </svg>
+                    </div>
+                    <h3 class="text-base font-bold text-white">Explore the Diagnostic Web</h3>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        Click any <span class="text-sky-400 font-semibold">History Question</span>, <span class="text-amber-400 font-semibold">Clinical Character</span>, <span class="text-rose-400 font-semibold">Diagnosis</span>, or switch to the <span class="text-fuchsia-400 font-semibold">Rare & Syndromic Tab</span> to trace pathways from your Paediatric Proforma.
+                    </p>
+                </div>
+            </div>
+        </aside>
+
+    </main>
+
+    <script>
+        // =========================================================================
+        // 1. KNOWLEDGE GRAPH DATA EXTRACTED FROM PAEDIATRIC PROFORMA (Pages 1–20)
+        // =========================================================================
+        const graphData = {
+            nodes: [
+                // --- CORE DIAGNOSES (type: 'diagnosis') ---
+                { id: "dx_pneumonia", label: "Pneumonia (Bacterial / Viral)", type: "diagnosis", domain: "RESP", page: "p. 1, 2, 3, 5, 16",
+                  summary: "Acute lower respiratory tract infection (OP Ghai Ch. 14). Classified via IMNCI into No Pneumonia, Pneumonia (fast breathing), and Severe Pneumonia (chest indrawing + danger signs).",
+                  criteria: ["Sudden onset high fever; normalises suddenly in pneumococcal pneumonia (crisis)", "IMNCI Tachypnoea: RR >=60 (<2m); >=50 (2-12m); >=40 (1-5y)", "Rusty sputum (S. pneumoniae) & piercing pleural chest pain", "Severe Pneumonia danger signs: Chest indrawing, head nodding, grunting, cyanosis, inability to drink", "OP Ghai Tx: Oral Amoxicillin (40 mg/kg/dose BD x 5d) for Pneumonia; IV Ampicillin + Gentamicin / Ceftriaxone + O2 for Severe Pneumonia"] },
+
+                { id: "dx_asthma", label: "Bronchial Asthma", type: "diagnosis", domain: "RESP", page: "p. 6, 15",
+                  summary: "Chronic airway inflammation with reversible airflow limitation (OP Ghai Ch. 14). Triggered by allergens/infections with nocturnal cough and expiratory wheeze.",
+                  criteria: ["Triggered by 5 Ps: Pest, Pets, Pollen, Perfumes, Passive smoking + viral URIs", "Episodic shortness of breath, nocturnal/early morning cough, expiratory polyphonic wheeze", "Severity assessed by ability to speak words/phrases/sentences & SpO2", "OP Ghai Acute Tx: Nebulised Salbutamol (0.15 mg/kg/dose q20min x 3) + Ipratropium + Oral Prednisolone (1-2 mg/kg)"] },
+
+                { id: "dx_fb_aspiration", label: "Foreign Body Aspiration", type: "diagnosis", domain: "RESP", page: "p. 3",
+                  summary: "Acute tracheobronchial obstruction (OP Ghai Ch. 14) most common in toddlers (1-3 yrs) with sudden choking episode and unilateral wheeze/decreased air entry.",
+                  criteria: ["Sudden onset cough/choking without preceding fever or prodrome", "Significant postural or diurnal variation; unilateral hyperinflation on CXR", "OP Ghai Tx: Rigid bronchoscopy removal under general anaesthesia; Heimlich/back blows if acute asphyxia"] },
+
+                { id: "dx_chd", label: "Congenital Heart Disease (CHD)", type: "diagnosis", domain: "CVS", page: "p. 1, 9, 15",
+                  summary: "Structural cardiac malformation (OP Ghai Ch. 16). Divided into Acyanotic (VSD, ASD, PDA) causing early CCF/recurrent pneumonia and Cyanotic (TOF, TGA) causing hypercyanotic spells.",
+                  criteria: ["Poor / interrupted feeding (suck-rest-suck cycle) & failure to thrive", "Excessive forehead sweating due to sympathetic overactivity", "Cyanosis worsening on crying (TOF); hypercyanotic spells relieved by knee-chest position", "Antenatal triggers: Maternal GDM (TGA/VSD), Rubella (PDA), Lithium (Ebstein)", "OP Ghai Spell Tx: Knee-chest position, O2, Morphine (0.1 mg/kg), IV Propranolol, NaHCO3"] },
+
+                { id: "dx_ccf", label: "Congestive Cardiac Failure (CCF)", type: "diagnosis", domain: "CVS", page: "p. 3, 8, 15",
+                  summary: "Inability of heart to meet metabolic demands (OP Ghai Ch. 16). Presents with feeding difficulty, cardiomegaly, gallop rhythm, and tender hepatomegaly.",
+                  criteria: ["Palpitations, shortness of breath, orthopnoea, basal crepitations", "Pedal oedema, periorbital puffiness & tender hepatomegaly", "Past history of Acute Rheumatic Fever (Modified Jones Criteria: carditis, polyarthritis, chorea)", "OP Ghai Tx: Propped-up position, O2, Furosemide (1-2 mg/kg), Digoxin, ACE inhibitors (Enalapril)"] },
+
+                { id: "dx_typhoid", label: "Enteric Fever (Typhoid)", type: "diagnosis", domain: "FEV", page: "p. 2, 3, 4, 7",
+                  summary: "Systemic Salmonella typhi/paratyphi infection (OP Ghai Ch. 10) with step-ladder fever, coated tongue, relative bradycardia, rose spots, and hepatosplenomegaly.",
+                  criteria: ["Step-ladder pattern of fever onset; gradual defervescence by lysis", "Pea-soup stools (2nd week) after 1st-week constipation; abdominal pain", "Toxic look, coated tongue, mild icterus & soft tender hepatosplenomegaly", "OP Ghai Tx: Oral Cefixime (20 mg/kg/day) or Azithromycin (20 mg/kg/day) x 10-14d; IV Ceftriaxone (75-100 mg/kg/day) if complicated"] },
+
+                { id: "dx_tb", label: "Tuberculosis (TB)", type: "diagnosis", domain: "FEV", page: "p. 3, 7, 8, 10",
+                  summary: "Mycobacterium tuberculosis infection (OP Ghai Ch. 10 / NTEP). Presents with >2 weeks unremitting fever, persistent cough, weight loss (>5% in 3m), and lymphadenopathy.",
+                  criteria: ["Evening rise of temperature (37.7°C / 100°F) >2 weeks", "Documented weight loss or failure to gain weight & loss of appetite", "Contact with smear-positive TB case; matted cervical lymph nodes", "OP Ghai / NTEP Tx: 2HRZE (Intensive phase 2m) + 4HRE (Continuation phase 4m) weight-band FDCs + Pyridoxine"] },
+
+                { id: "dx_measles", label: "Measles", type: "diagnosis", domain: "FEV", page: "p. 3, 8, 11",
+                  summary: "Paramyxovirus exanthem (OP Ghai Ch. 10) with 3 Cs (Cough, Coryza, Conjunctivitis), Koplik spots, and cephalocaudal maculopapular rash.",
+                  criteria: ["High fever accompanied by behind-the-ear onset maculopapular rash (p. 3)", "Koplik spots opposite lower molars; missed 9m Measles / 15m MR vaccine", "OP Ghai Tx: Supportive antipyretics, hydration + High-dose Vitamin A (1,00,000 IU <1y; 2,00,000 IU >=1y on Day 1 & 2)"] },
+
+                { id: "dx_meningitis", label: "Meningitis / Encephalitis", type: "diagnosis", domain: "FEV", page: "p. 3, 18",
+                  summary: "Acute CNS infection (OP Ghai Ch. 19) with fever, headache, vomiting, neck stiffness (Kernig/Brudzinski signs), seizures, and bulging fontanelle.",
+                  criteria: ["Fever + Seizures / Altered sensorium / GCS drop", "High-pitched cry, irritability, bulging anterior fontanelle in infants", "OP Ghai Tx: Empiric IV Ceftriaxone (100 mg/kg/day) + Vancomycin; Dexamethasone before 1st antibiotic dose; IV Acyclovir if HSV encephalitis suspected"] },
+
+                { id: "dx_uti", label: "Urinary Tract Infection (UTI)", type: "diagnosis", domain: "FEV", page: "p. 3, 5, 8, 9",
+                  summary: "Significant bacteriuria (OP Ghai Ch. 17) — commonest occult bacterial cause of unexplained fever in infants; requires renal USG/MCU workup.",
+                  criteria: ["Burning micturition, frequency, urgency, haematuria, oliguria", "Unexplained fever without focus in infants or secondary diarrhoea", "OP Ghai Tx: Oral Cefixime / Amoxicillin-Clavulanate x 7-10d (uncomplicated); IV Ceftriaxone / Gentamicin x 10-14d for acute pyelonephritis"] },
+
+                { id: "dx_rotavirus", label: "Rotavirus Gastroenteritis", type: "diagnosis", domain: "GI", page: "p. 4, 5, 11",
+                  summary: "Commonest cause of severe dehydrating acute watery diarrhoea in children <2 yrs (OP Ghai Ch. 12). Managed via WHO Plans A, B, or C + Zinc.",
+                  criteria: ["Acute watery secretory + osmotic diarrhoea (<7 days) preceded by vomiting", "Bottle feeding / artificial feeding history; missed Rotavirus vaccine", "Dehydration assessment: Thirst, tears, sunken eyes, skin pinch turgor", "OP Ghai Tx: Low-osmolarity ORS (75 mL/kg over 4h in Plan B; IV Ringer Lactate 100 mL/kg in Plan C) + Zinc (20 mg/day x 14d; 10 mg if <6m)"] },
+
+                { id: "dx_cholera", label: "Cholera", type: "diagnosis", domain: "GI", page: "p. 4, 5",
+                  summary: "Vibrio cholerae enterotoxin diarrhoea (OP Ghai Ch. 10) causing effortless, profuse rice-water stools and rapid hypovolemic shock.",
+                  criteria: ["Large-volume watery stools with classic 'rice-water' appearance & fishy odour", "Rapid severe dehydration with washerwoman hands, oliguria, sunken eyes", "OP Ghai Tx: Urgent IV Ringer Lactate (Plan C) + ORS + Oral Azithromycin (20 mg/kg single dose) or Doxycycline"] },
+
+                { id: "dx_dysentery", label: "Dysentery / Amoebiasis / IBD", type: "diagnosis", domain: "GI", page: "p. 4",
+                  summary: "Invasive colitis (Shigella, E. histolytica, IBD — OP Ghai Ch. 12) presenting with visible blood and mucus in stools, fever, and tenesmus.",
+                  criteria: ["Blood-stained mucoid stools + abdominal cramps + tenesmus", "Acute febrile dysentery -> Shigella (treat with Oral Cefixime or Azithromycin x 5d)", "Chronic/subacute blood + mucus -> Amoebiasis (Metronidazole 30-50 mg/kg/day) or IBD"] },
+
+                { id: "dx_intussusception", label: "Intussusception", type: "diagnosis", domain: "GI", page: "p. 4",
+                  summary: "Telescoping of proximal bowel into distal segment (OP Ghai Ch. 12), peak age 6–12 months, causing bilious vomiting and red-currant jelly stools.",
+                  criteria: ["Age 6 months to 1 year; paroxysmal colicky exhausting cry drawing legs up", "Red-currant jelly stools + sausage-shaped RUQ mass + Dance sign (empty RIF)", "OP Ghai Tx: NPO, NG decompression, IV fluids, urgent hydrostatic/pneumatic enema reduction or surgical laparotomy"] },
+
+                { id: "dx_malabsorption", label: "Lactose Intolerance / Steatorrhoea", type: "diagnosis", domain: "GI", page: "p. 4, 5",
+                  summary: "Persistent/chronic osmotic or malabsorptive diarrhoea (OP Ghai Ch. 12) secondary to post-gastroenteritis lactase deficiency, Celiac disease, or CF.",
+                  criteria: ["Lactose intolerance: Explosive watery stools + flatulence + perianal excoriation (reducing substances +ve)", "Steatorrhoea: Greasy, bulky, foul-smelling stools difficult to flush (Celiac / Cystic Fibrosis)", "OP Ghai Tx: Lactose-free / curd-based diet for secondary lactose intolerance; lifelong gluten-free diet for Celiac disease"] },
+
+                { id: "dx_haemolytic_jaundice", label: "Haemolytic Jaundice (G6PD / Sickle Cell)", type: "diagnosis", domain: "HEP", page: "p. 6, 7",
+                  summary: "Unconjugated hyperbilirubinaemia (OP Ghai Ch. 13 & 15) from accelerated RBC destruction (Thalassaemia, Sickle cell, G6PD, Hereditary spherocytosis).",
+                  criteria: ["Lemon-yellow sclera + normal urine + normal stool + NO itching", "Progressive pallor, fatigue, frontal bossing, splenomegaly", "Antimalarial/sulfa drug trigger -> G6PD; vaso-occlusive bone/chest crisis -> Sickle cell", "OP Ghai Tx: Folic acid supplementation, packed RBC transfusion, iron chelation (Deferasirox), hydroxyurea in sickle cell"] },
+
+                { id: "dx_hepatocellular", label: "Hepatocellular Jaundice (Viral / Drug)", type: "diagnosis", domain: "HEP", page: "p. 6, 7, 8",
+                  summary: "Acute parenchymal hepatitis (OP Ghai Ch. 13) caused by HAV, HEV, HBV, Leptospirosis, or hepatotoxic drugs (Paracetamol, ATT).",
+                  criteria: ["High-coloured dark urine + normal stool colour + tender hepatomegaly", "Hepatitis A: Anorexia/nausea prodrome, fever subsides once jaundice appears", "Leptospirosis: High fever, rigor, conjunctival suffusion, calf tenderness", "OP Ghai Tx: Supportive high-carb diet, avoid hepatotoxic drugs; N-acetylcysteine for Paracetamol toxicity; Tenofovir/Entecavir for chronic HBV"] },
+
+                { id: "dx_obstructive_jaundice", label: "Obstructive Jaundice / Cholangitis", type: "diagnosis", domain: "HEP", page: "p. 6, 8",
+                  summary: "Conjugated cholestatic jaundice (OP Ghai Ch. 13) due to Biliary Atresia (infants), Choledochal cyst, or gallstones.",
+                  criteria: ["Greenish-yellow sclera + High-coloured urine + Pale/clay-coloured (acholic) stools", "Intense pruritus with scratch marks; Charcot triad in cholangitis", "OP Ghai Tx: Fat-soluble vitamins (A, D, E, K), Ursodeoxycholic acid (15-20 mg/kg/day), Kasai portoenterostomy (<60d) for biliary atresia"] },
+
+                { id: "dx_fulminant_hepatic", label: "Fulminant / Chronic Liver Failure", type: "diagnosis", domain: "HEP", page: "p. 8",
+                  summary: "Acute Liver Failure (ALF — OP Ghai Ch. 13): coagulopathy (INR >1.5 with encephalopathy or >2.0 without) within 8 weeks of liver injury.",
+                  criteria: ["Altered sensorium, irritability & inversion of sleep-wake rhythm (Hepatic encephalopathy)", "Bleeding manifestations (epistaxis, GI bleed) + shrinking liver span", "OP Ghai Tx: ICU care, IV Dextrose (prevent hypoglycaemia), Lactulose, Rifaximin, Vitamin K, FFP for active bleeding, N-acetylcysteine"] },
+
+                { id: "dx_pem", label: "Protein Energy Malnutrition (PEM / Kwashiorkor)", type: "diagnosis", domain: "NUT", page: "p. 1, 13, 15, 17, 18",
+                  summary: "Severe Acute Malnutrition (SAM — OP Ghai Ch. 6): Weight-for-height <-3 SD, MUAC <11.5 cm (or <12.5 cm proforma), or bilateral pitting oedema.",
+                  criteria: ["IAP Grade I (71-80%), II (61-70%), III (51-60%), IV (<50%)", "Kwashiorkor ('K'): Bilateral pitting oedema, flag sign hair, crazy-pavement dermatosis, apathy", "OP Ghai 10-Step SAM Tx: Treat hypoglycaemia, hypothermia, dehydration (ReSoMal); F-75 starter (100 kcal/kg/d) -> F-100 catch-up (150-200 kcal/kg/d) + micronutrients (delay iron till stabilization)"] },
+
+                { id: "dx_vit_def", label: "Vitamin Deficiencies (Vit A, C, Pellagra)", type: "diagnosis", domain: "NUT", page: "p. 3, 19",
+                  summary: "Clinical micronutrient deficiencies (OP Ghai Ch. 6) presenting with ocular, mucocutaneous, or skeletal signs.",
+                  criteria: ["Night blindness, conjunctival xerosis, Bitot spots, keratomalacia -> Vitamin A deficiency", "Spongy bleeding gums, subperiosteal haemorrhage (pseudoparalysis) -> Scurvy (Vit C)", "Casal necklace rash on sun-exposed limbs + diarrhoea + dementia -> Pellagra (Niacin)"] },
+
+                { id: "dx_cp", label: "Cerebral Palsy (CP)", type: "diagnosis", domain: "NUT", page: "p. 2, 10, 11",
+                  summary: "Static encephalopathy (OP Ghai Ch. 19) causing permanent disorder of movement and posture (Spastic diplegia/quadriplegia, Dyskinetic, Ataxic).",
+                  criteria: ["Chief complaints (p. 2): Convulsions, involuntary movements, delayed milestones", "Perinatal cues (p. 10): Delayed cry after birth (CSAB), HIE, prematurity/PVL, kernicterus", "OP Ghai Multidisciplinary Tx: Physiotherapy, occupational/speech therapy, Oral Baclofen / Diazepam / Botulinum toxin-A for spasticity, Levetiracetam for epilepsy"] },
+
+                // --- RARE & SYNDROMIC DIAGNOSES (type: 'rare') ---
+                { id: "dx_digeorge", label: "DiGeorge Syndrome (22q11.2)", type: "rare", domain: "GEN", page: "p. 1, 18, 19",
+                  summary: "22q11.2 microdeletion (CATCH-22 — OP Ghai Ch. 24): Cardiac defects, Abnormal facies, Thymic hypoplasia, Cleft palate, Hypocalcaemia.",
+                  criteria: ["Conotruncal CHD (Truncus arteriosus, Tetralogy of Fallot, Interrupted aortic arch)", "Craniofacial cues (p. 18-19): Micrognathia, cleft/submucous palate, low-set ears, hypertelorism", "Recurrent viral/fungal infections (T-cell deficiency) & neonatal hypocalcaemic tetany/seizures", "OP Ghai Tx: Calcium + Calcitriol supplements, irradiated CMV-negative blood products, cardiac surgery"] },
+
+                { id: "dx_downs", label: "Down's Syndrome (Trisomy 21)", type: "rare", domain: "GEN", page: "p. 1, 18, 19, 20",
+                  summary: "Commonest chromosomal trisomy (OP Ghai Ch. 24) presenting with generalised hypotonia, craniofacial dysmorphism, intellectual disability, and AVSD.",
+                  criteria: ["Eyes & Face (p. 18-19): Upward (Mongoloid) slant, epicanthic folds, flat nasal bridge, Brushfield spots", "Head & Hands (p. 18-20): Brachycephaly, open fontanelle, simian crease, clinodactyly, sandal gap", "Screen for Endocardial cushion defect (AVSD), hypothyroidism, atlantoaxial instability & ALL"] },
+
+                { id: "dx_turner", label: "Turner Syndrome (45,X)", type: "rare", domain: "GEN", page: "p. 18, 19, 20",
+                  summary: "Monosomy X in phenotypic females (OP Ghai Ch. 24) causing proportionate short stature, gonadal dysgenesis, and coarctation of aorta.",
+                  criteria: ["Head & Neck (p. 18-19): Low posterior hairline, webbed neck (pterygium colli), cubitus valgus", "Chest (p. 20): Shield chest, widely spaced hypoplastic nipples", "OP Ghai Tx: Recombinant Human Growth Hormone (rhGH) for height + cyclic Oestrogen/Progesterone therapy at puberty"] },
+
+                { id: "dx_kawasaki", label: "Kawasaki Disease / PAN", type: "rare", domain: "FEV", page: "p. 7",
+                  summary: "Acute medium-vessel vasculitis (OP Ghai Ch. 21) — leading cause of acquired heart disease (coronary artery aneurysms) in children.",
+                  criteria: ["Fever >=5 days + >=4 CRASH criteria: Conjunctivitis (non-purulent), Rash, Adenopathy (cervical >=1.5cm), Strawberry tongue/cracked lips, Hand/foot oedema & desquamation", "OP Ghai Tx: High-dose IVIG (2 g/kg single infusion over 10-12h) + High-dose Aspirin (30-50 mg/kg/day) followed by low-dose antiplatelet Aspirin (3-5 mg/kg/day)"] },
+
+                { id: "dx_ehlers_danlos", label: "Ehlers-Danlos / Marfanoid", type: "rare", domain: "GEN", page: "p. 9, 19, 20",
+                  summary: "Heritable connective tissue disorders (FBN1 / Collagen defects — OP Ghai Ch. 24) with joint hypermobility, lens dislocation, and aortic root dilation.",
+                  criteria: ["Limbs (p. 20): Joint hypermobility (Beighton score), arachnodactyly (wrist/thumb signs), arm span > height", "Mouth & Chest (p. 19-20): High-arched palate, pectus excavatum/carinatum", "OP Ghai Tx: Beta-blockers (Atenolol) / Losartan to slow aortic root dilation, avoid contact sports, regular echo"] },
+
+                { id: "dx_poland", label: "Poland / Pierre Robin Sequence", type: "rare", domain: "GEN", page: "p. 18, 20",
+                  summary: "Congenital developmental sequences (OP Ghai Ch. 24) detected on systematic head-to-foot newborn/paediatric examination.",
+                  criteria: ["Poland Syndrome (p. 20): Unilateral absence of pectoralis major sternocostal head + ipsilateral symbrachydactyly", "Pierre Robin Sequence (p. 18-19): Micrognathia -> Glossoptosis -> U-shaped cleft palate & airway obstruction (nurse prone)"] },
+
+                // --- HISTORY QUESTIONS & CLINICAL CUES (type: 'question' | 'character' | 'trigger') ---
+                { id: "q_fever_pattern", label: "Fever Onset, Pattern & Defervescence", type: "character", domain: "FEV", page: "p. 2, 3",
+                  summary: "Ask about sudden vs gradual onset, continuous/remittent/step-ladder pattern, evening rise, and child's activity during afebrile intervals.",
+                  criteria: ["Sudden onset + sudden normalisation -> Pneumococcal pneumonia", "Step-ladder pattern + gradual normalisation -> Typhoid", "Evening rise + weight loss -> Tuberculosis", "Active in feverless period -> Viral; Inactive -> Bacterial"] },
+
+                { id: "q_cough_sputum", label: "Cough Onset, Sputum Colour & Postural Variation", type: "question", domain: "RESP", page: "p. 3, 4",
+                  summary: "Evaluate whether cough started dry, sputum colour (rusty), postural triggers, or complications like post-tussive vomiting and whoop.",
+                  criteria: ["Initially dry -> Rusty sputum -> Pneumonia", "Postural / diurnal variation -> Foreign body aspiration", "Complications: Subconjunctival haemorrhage, frenulum ulcer, hernia"] },
+
+                { id: "q_breathlessness", label: "Fast Breathing, 5 Ps & Speech Severity", type: "question", domain: "RESP", page: "p. 1, 6, 16",
+                  summary: "Ask if mother noticed fast breathing, triggers (5 Ps), inhaler/nebuliser response, and ability to speak or feed.",
+                  criteria: ["5 Ps (Pest, Pets, Pollen, Perfumes, Passive smoking) -> Br. Asthma", "Head nodding, grunting, inability to drink -> Severe Pneumonia"] },
+
+                { id: "q_cyanosis_cry", label: "Cyanosis on Crying & Feeding Sweating", type: "character", domain: "CVS", page: "p. 1",
+                  summary: "Differentiate cardiac vs respiratory cyanosis and assess infant feeding stamina and forehead sweating.",
+                  criteria: ["Cyanosis worsens on crying -> Congenital Heart Disease (improves in respiratory)", "Interrupted feeding + forehead sweating + shoulder relief -> CHD"] },
+
+                { id: "q_stool_char", label: "Stool Consistency, Colour & Blood", type: "character", domain: "GI", page: "p. 4, 5",
+                  summary: "Inspect stool character: rice-water, pea-soup, greasy/bulky, red-currant jelly, or blood/mucus with tenesmus.",
+                  criteria: ["Rice water -> Cholera | Pea soup -> Typhoid", "Jelly-like red blood + sausage mass (6m-1y) -> Intussusception", "Blood + tenesmus -> Dysentery / IBD / Amoebiasis", "Greasy, bulky, foul-smelling -> Steatorrhoea"] },
+
+                { id: "q_dehydration_feed", label: "Dehydration Signs, Bottle Feeding & Vaccines", type: "question", domain: "GI", page: "p. 5, 11",
+                  summary: "Check thirst, urine output, tears, sunken eyes, bottle-feeding history, and Rotavirus immunization.",
+                  criteria: ["Bottle feeding + unimmunized -> Rotavirus diarrhoea", "Sunken eyes, absent tears, altered sensorium -> Severe dehydration"] },
+
+                { id: "q_jaundice_triad", label: "Sclera Tint, Urine/Stool Colour & Itching", type: "character", domain: "HEP", page: "p. 6",
+                  summary: "Use the 4-parameter proforma table to distinguish Haemolytic, Hepatocellular, and Obstructive jaundice.",
+                  criteria: ["Lemon-yellow sclera + normal urine/stool + no itch -> Haemolytic", "High-coloured urine + normal stool -> Hepatocellular", "Greenish-yellow sclera + high urine + clay stool + itch -> Obstructive"] },
+
+                { id: "q_hepatitis_drugs", label: "Transfusions, Prodrome & Drug Intake", type: "trigger", domain: "HEP", page: "p. 7, 8",
+                  summary: "Screen for anorexia prodrome, blood transfusions, antimalarials, paracetamol, or anti-TB therapy.",
+                  criteria: ["Anorexia prodrome -> Hepatitis A | Blood transfusion -> Hep B/C", "Antimalarial drugs -> G6PD haemolysis", "Paracetamol / ATT -> Drug-induced hepatitis"] },
+
+                { id: "q_urinary_oedema", label: "Urinary Symptoms & Facial/Pedal Oedema", type: "question", domain: "FEV", page: "p. 3, 8",
+                  summary: "Ask about burning micturition, haematuria, oliguria, morning facial puffiness, and rheumatic sore throat/joint pain.",
+                  criteria: ["Burning micturition + haematuria + oliguria -> UTI", "Pedal oedema + orthopnoea + joint pain/sore throat -> Rheumatic CCF"] },
+
+                { id: "q_milestones", label: "Developmental Milestones & Birth Cry", type: "question", domain: "NUT", page: "p. 2, 10, 11, 12",
+                  summary: "Assess Gross Motor, Fine Motor, Social, and Language milestones alongside perinatal asphyxia/CSAB history.",
+                  criteria: ["Delayed milestones + convulsions + involuntary movements -> Cerebral Palsy", "Delayed cry after birth (CSAB) / NICU stay -> Perinatal brain injury"] },
+
+                { id: "q_diet_anthro", label: "Calorie/Protein Deficit, IAP Weight & MAC", type: "trigger", domain: "NUT", page: "p. 13, 14, 16, 17, 18",
+                  summary: "Compare 24-hr dietary recall against ICMR norms and measure weight-for-age, height-for-age, and Mid-Arm Circumference.",
+                  criteria: ["Weight <80% expected (IAP Grade I-IV) -> PEM", "MAC <12.5 cm (Red Shakir tape) + oedema -> Severe PEM / Kwashiorkor"] },
+
+                { id: "q_antenatal_exam", label: "Antenatal & Head-to-Foot Dysmorphism", type: "trigger", domain: "GEN", page: "p. 9, 18, 19, 20",
+                  summary: "Review maternal illnesses (GDM, GHTN, TORCH), consanguinity, fontanelle closure, and dysmorphic features.",
+                  criteria: ["Consanguinity -> Metabolic / recessive disorders", "Maternal GDM -> CHD; GHTN -> IUGR", "Low hairline + webbed neck + shield chest -> Turner Syndrome", "Mongoloid slant + open fontanelle + clinodactyly -> Down's Syndrome"] },
+
+                { id: "q_cp_cues", label: "Convulsions, Involuntary Movements & CSAB", type: "question", domain: "NUT", page: "p. 2, 10",
+                  summary: "Specific neurological chief complaints (p. 2) and perinatal birth asphyxia history (p. 10) pointing to Cerebral Palsy.",
+                  criteria: ["Convulsions & involuntary movements (p. 2)", "Delayed milestones across motor/language domains", "Did not cry soon after birth (CSAB) / NICU stay (p. 10)"] },
+
+                { id: "q_craniofacial_cues", label: "Cleft Palate, Micrognathia & Low-Set Ears", type: "character", domain: "GEN", page: "p. 18, 19",
+                  summary: "Head-to-foot craniofacial examination cues linking to 22q11.2 deletion (DiGeorge) and Pierre Robin syndromes.",
+                  criteria: ["Micrognathia / Retrognathia (p. 18)", "Cleft lip / cleft palate / high-arched palate (p. 19)", "Low-set ears & hypertelorism (p. 19)"] },
+
+                { id: "q_limb_chest_cues", label: "Webbed Neck, Shield Chest & Joint Hypermobility", type: "character", domain: "GEN", page: "p. 19, 20",
+                  summary: "Musculoskeletal and chest wall anomalies recorded on head-to-foot examination.",
+                  criteria: ["Webbed neck + low hairline + shield chest -> Turner Syndrome", "Absent pectoralis major -> Poland Syndrome", "Arachnodactyly + joint hypermobility + pectus -> Marfan / Ehlers-Danlos", "Clinodactyly + Mongoloid slant -> Down's Syndrome"] },
+
+                { id: "q_vit_cues", label: "Bleeding Gums, Night Blindness & Rash", type: "question", domain: "NUT", page: "p. 3, 19",
+                  summary: "Targeted nutritional deficiency screening questions during HPI and eye/oral exam.",
+                  criteria: ["Night blindness / Bitot spots / conjunctival xerosis -> Vit A", "Spongy bleeding gums -> Vit C", "Extremity rash + diarrhoea -> Pellagra"] }
+            ],
+            links: [
+                // Respiratory connections
+                { source: "q_fever_pattern", target: "dx_pneumonia", label: "Sudden onset & drop" },
+                { source: "q_cough_sputum", target: "dx_pneumonia", label: "Dry -> rusty sputum" },
+                { source: "q_breathlessness", target: "dx_pneumonia", label: "Fast breathing / grunting" },
+                { source: "q_breathlessness", target: "dx_asthma", label: "5 Ps trigger + inhaler" },
+                { source: "q_cough_sputum", target: "dx_fb_aspiration", label: "Postural / diurnal cough" },
+
+                // CVS connections
+                { source: "q_cyanosis_cry", target: "dx_chd", label: "Cyanosis worse on crying" },
+                { source: "q_breathlessness", target: "dx_chd", label: "Feeding difficulty" },
+                { source: "q_antenatal_exam", target: "dx_chd", label: "Maternal GDM" },
+                { source: "q_cyanosis_cry", target: "dx_ccf", label: "Palpitations & SOB" },
+                { source: "q_urinary_oedema", target: "dx_ccf", label: "Pedal oedema + rheumatic hx" },
+
+                // Fever & Infectious connections
+                { source: "q_fever_pattern", target: "dx_typhoid", label: "Step-ladder fever" },
+                { source: "q_stool_char", target: "dx_typhoid", label: "Pea-soup stools" },
+                { source: "q_fever_pattern", target: "dx_tb", label: "Evening rise + weight loss" },
+                { source: "q_cough_sputum", target: "dx_tb", label: "Chronic cough + contact" },
+                { source: "q_fever_pattern", target: "dx_measles", label: "Fever with rash" },
+                { source: "q_fever_pattern", target: "dx_meningitis", label: "Fever + seizures / sensorium" },
+                { source: "q_urinary_oedema", target: "dx_uti", label: "Burning micturition / oliguria" },
+                { source: "q_dehydration_feed", target: "dx_uti", label: "Secondary diarrhoea" },
+
+                // GI & Diarrhoea connections
+                { source: "q_stool_char", target: "dx_rotavirus", label: "Acute watery stool" },
+                { source: "q_dehydration_feed", target: "dx_rotavirus", label: "Bottle fed + no vaccine" },
+                { source: "q_stool_char", target: "dx_cholera", label: "Rice-water stools" },
+                { source: "q_dehydration_feed", target: "dx_cholera", label: "Severe rapid dehydration" },
+                { source: "q_stool_char", target: "dx_dysentery", label: "Blood + tenesmus" },
+                { source: "q_stool_char", target: "dx_intussusception", label: "Red jelly stool + mass (6m-1y)" },
+                { source: "q_stool_char", target: "dx_malabsorption", label: "Greasy / frothy stools" },
+                { source: "q_dehydration_feed", target: "dx_malabsorption", label: "Cow's milk / soy allergy" },
+
+                // Hepatic & Jaundice connections
+                { source: "q_jaundice_triad", target: "dx_haemolytic_jaundice", label: "Lemon yellow + normal urine" },
+                { source: "q_hepatitis_drugs", target: "dx_haemolytic_jaundice", label: "Antimalarials (G6PD) / pallor" },
+                { source: "q_jaundice_triad", target: "dx_hepatocellular", label: "High urine + normal stool" },
+                { source: "q_hepatitis_drugs", target: "dx_hepatocellular", label: "Prodrome / transfusion / ATT" },
+                { source: "q_fever_pattern", target: "dx_hepatocellular", label: "Fever subsides -> jaundice" },
+                { source: "q_jaundice_triad", target: "dx_obstructive_jaundice", label: "Clay stools + itching" },
+                { source: "q_hepatitis_drugs", target: "dx_fulminant_hepatic", label: "Altered sensorium + bleeding" },
+                { source: "q_urinary_oedema", target: "dx_fulminant_hepatic", label: "Ascites / facial & pedal oedema" },
+
+                // Nutrition, Growth, Dev & CP
+                { source: "q_diet_anthro", target: "dx_pem", label: "IAP <80%, MAC <13.5, oedema" },
+                { source: "q_vit_cues", target: "dx_vit_def", label: "Bleeding gums / night blindness" },
+                { source: "q_diet_anthro", target: "dx_vit_def", label: "Micronutrient deficit" },
+                { source: "q_milestones", target: "dx_cp", label: "Delayed milestones" },
+                { source: "q_cp_cues", target: "dx_cp", label: "Convulsions / involuntary mvmt / no birth cry" },
+                { source: "q_antenatal_exam", target: "dx_cp", label: "Perinatal asphyxia / NICU" },
+
+                // Rare & Syndromic connections
+                { source: "q_craniofacial_cues", target: "dx_digeorge", label: "Cleft palate, micrognathia, low-set ears" },
+                { source: "q_cyanosis_cry", target: "dx_digeorge", label: "Conotruncal CHD / cyanosis" },
+                { source: "q_antenatal_exam", target: "dx_digeorge", label: "22q11.2 dysmorphism / hypocalcaemic fits" },
+                { source: "q_antenatal_exam", target: "dx_downs", label: "Mongoloid slant + open fontanelle" },
+                { source: "q_limb_chest_cues", target: "dx_downs", label: "Clinodactyly + brachydactyly" },
+                { source: "q_milestones", target: "dx_downs", label: "Global developmental delay" },
+                { source: "q_cyanosis_cry", target: "dx_downs", label: "Associated CHD (AVSD)" },
+                { source: "q_limb_chest_cues", target: "dx_turner", label: "Webbed neck + shield chest + wide nipples" },
+                { source: "q_antenatal_exam", target: "dx_turner", label: "Low hairline + short stature" },
+                { source: "q_fever_pattern", target: "dx_kawasaki", label: "Prolonged fever + rash + arthralgia" },
+                { source: "q_limb_chest_cues", target: "dx_ehlers_danlos", label: "Joint hypermobility + arachnodactyly" },
+                { source: "q_antenatal_exam", target: "dx_ehlers_danlos", label: "Antenatal USG / high-arched palate" },
+                { source: "q_limb_chest_cues", target: "dx_poland", label: "Absent pectoralis major" },
+                { source: "q_craniofacial_cues", target: "dx_poland", label: "Micrognathia + cleft palate (Pierre Robin)" }
+            ]
+        };
+
+        // =========================================================================
+        // 2. COLOR & VISUAL STYLING HELPERS
+        // =========================================================================
+        function getNodeColor(d) {
+            if (d.type === "diagnosis") return "#f43f5e"; // Rose-500 for Diagnoses
+            if (d.type === "rare") return "#d946ef";      // Fuchsia-500 for Rare Syndromes
+            if (d.type === "question") return "#38bdf8";  // Sky-400 for History Questions
+            if (d.type === "character") return "#fbbf24"; // Amber-400 for Clinical Characters
+            if (d.type === "trigger") return "#c084fc";   // Purple-400 for Triggers/Antenatal
+            return "#94a3b8";
+        }
+
+        function getNodeRadius(d) {
+            return (d.type === "diagnosis" || d.type === "rare") ? 21 : 14;
+        }
+
+        // =========================================================================
+        // 3. D3 FORCE-DIRECTED GRAPH INITIALIZATION & TAB STATE
+        // =========================================================================
+        let currentTab = "core"; // 'core' | 'rare'
+        const rareNodeIds = new Set([
+            "dx_digeorge", "dx_downs", "dx_turner", "dx_kawasaki", "dx_ehlers_danlos", "dx_poland", "dx_cp",
+            "q_craniofacial_cues", "q_limb_chest_cues", "q_antenatal_exam", "q_cp_cues", "q_milestones", "q_cyanosis_cry", "q_fever_pattern"
+        ]);
+
+        const container = document.getElementById("canvasContainer");
+        const svg = d3.select("#webSvg");
+        let width = container.clientWidth;
+        let height = container.clientHeight;
+
+        // Update initial stats
+        document.getElementById("statDiagnoses").textContent = graphData.nodes.filter(n => n.type === "diagnosis" || n.type === "rare").length;
+        document.getElementById("statQuestions").textContent = graphData.nodes.filter(n => n.type !== "diagnosis" && n.type !== "rare").length;
+
+        // Zoom & Pan Layer
+        const gMain = svg.append("g");
+        const zoom = d3.zoom()
+            .scaleExtent([0.3, 3])
+            .on("zoom", (event) => {
+                gMain.attr("transform", event.transform);
+            });
+        svg.call(zoom);
+
+        // Glow filter for active nodes
+        const defs = svg.append("defs");
+        const filter = defs.append("filter").attr("id", "glow");
+        filter.append("feGaussianBlur").attr("stdDeviation", "4").attr("result", "coloredBlur");
+        const feMerge = filter.append("feMerge");
+        feMerge.append("feMergeNode").attr("in", "coloredBlur");
+        feMerge.append("feMergeNode").attr("in", "SourceGraphic");
+
+        // Force Simulation
+        const simulation = d3.forceSimulation(graphData.nodes)
+            .force("link", d3.forceLink(graphData.links).id(d => d.id).distance(125).strength(0.55))
+            .force("charge", d3.forceManyBody().strength(-340))
+            .force("center", d3.forceCenter(width / 2, height / 2))
+            .force("x", d3.forceX(width / 2).strength(0.05))
+            .force("y", d3.forceY(height / 2).strength(0.05))
+            .force("collision", d3.forceCollide().radius(d => getNodeRadius(d) + 22));
+
+        // Draw Edges
+        const linkElements = gMain.append("g")
+            .attr("class", "links")
+            .selectAll("line")
+            .data(graphData.links)
+            .enter()
+            .append("line")
+            .attr("stroke", "#475569")
+            .attr("stroke-opacity", 0.5)
+            .attr("stroke-width", 1.5);
+
+        // Draw Edge Labels (visible on hover/selection)
+        const linkLabels = gMain.append("g")
+            .attr("class", "link-labels")
+            .selectAll("text")
+            .data(graphData.links)
+            .enter()
+            .append("text")
+            .attr("font-size", "9.5px")
+            .attr("fill", "#cbd5e1")
+            .attr("text-anchor", "middle")
+            .attr("opacity", 0)
+            .style("pointer-events", "none")
+            .style("text-shadow", "0 1px 4px #000")
+            .text(d => d.label);
+
+        // Draw Node Groups
+        const nodeElements = gMain.append("g")
+            .attr("class", "nodes")
+            .selectAll("g")
+            .data(graphData.nodes)
+            .enter()
+            .append("g")
+            .attr("class", "node-group")
+            .call(d3.drag()
+                .on("start", dragStarted)
+                .on("drag", dragged)
+                .on("end", dragEnded))
+            .on("click", (event, d) => {
+                event.stopPropagation();
+                selectNode(d);
+            });
+
+        // Outer halo ring for diagnosis & rare syndrome nodes
+        nodeElements.filter(d => d.type === "diagnosis" || d.type === "rare")
+            .append("circle")
+            .attr("r", d => getNodeRadius(d) + 6)
+            .attr("fill", "none")
+            .attr("stroke", d => d.type === "rare" ? "#d946ef" : "#f43f5e")
+            .attr("stroke-width", 1.2)
+            .attr("stroke-dasharray", "3,3")
+            .attr("stroke-opacity", 0.65);
+
+        // Main Node Circle
+        nodeElements.append("circle")
+            .attr("class", "node-circle")
+            .attr("r", d => getNodeRadius(d))
+            .attr("fill", d => getNodeColor(d))
+            .attr("stroke", "#0f172a")
+            .attr("stroke-width", 2.2)
+            .style("filter", "url(#glow)");
+
+        // Node Icon / Initial inside circle
+        nodeElements.append("text")
+            .attr("text-anchor", "middle")
+            .attr("dy", "0.35em")
+            .attr("font-size", d => (d.type === "diagnosis" || d.type === "rare") ? "10.5px" : "9px")
+            .attr("font-weight", "800")
+            .attr("fill", "#090d16")
+            .style("pointer-events", "none")
+            .text(d => d.type === "rare" ? "Rx" : (d.type === "diagnosis" ? "Dx" : "?"));
+
+        // Node Label Pill / Text below circle
+        nodeElements.append("text")
+            .attr("text-anchor", "middle")
+            .attr("dy", d => getNodeRadius(d) + 16)
+            .attr("font-size", d => (d.type === "diagnosis" || d.type === "rare") ? "11.5px" : "10.5px")
+            .attr("font-weight", d => (d.type === "diagnosis" || d.type === "rare") ? "700" : "500")
+            .attr("fill", d => d.type === "rare" ? "#f5d0fe" : (d.type === "diagnosis" ? "#fecdd3" : "#e2e8f0"))
+            .style("pointer-events", "none")
+            .style("text-shadow", "0 2px 6px rgba(0,0,0,0.95)")
+            .text(d => d.label);
+
+        // Simulation Tick Update
+        simulation.on("tick", () => {
+            linkElements
+                .attr("x1", d => d.source.x)
+                .attr("y1", d => d.source.y)
+                .attr("x2", d => d.target.x)
+                .attr("y2", d => d.target.y);
+
+            linkLabels
+                .attr("x", d => (d.source.x + d.target.x) / 2)
+                .attr("y", d => (d.source.y + d.target.y) / 2 - 4);
+
+            nodeElements
+                .attr("transform", d => `translate(${d.x},${d.y})`);
+        });
+
+        // Drag Handlers
+        function dragStarted(event, d) {
+            if (!event.active) simulation.alphaTarget(0.3).restart();
+            d.fx = d.x;
+            d.fy = d.y;
+        }
+        function dragged(event, d) {
+            d.fx = event.x;
+            d.fy = event.y;
+        }
+        function dragEnded(event, d) {
+            if (!event.active) simulation.alphaTarget(0);
+            d.fx = null;
+            d.fy = null;
+        }
+
+        // =========================================================================
+        // 4. NODE SELECTION, TAB VISIBILITY & CLINICAL INSPECTOR RENDERING
+        // =========================================================================
+        let selectedNodeId = null;
+
+        function isNodeVisibleInTab(node) {
+            if (currentTab === "core") {
+                return node.type !== "rare";
+            } else {
+                return rareNodeIds.has(node.id);
+            }
+        }
+
+        function isLinkVisibleInTab(link) {
+            const sNode = typeof link.source === "object" ? link.source : graphData.nodes.find(n => n.id === link.source);
+            const tNode = typeof link.target === "object" ? link.target : graphData.nodes.find(n => n.id === link.target);
+            return isNodeVisibleInTab(sNode) && isNodeVisibleInTab(tNode);
+        }
+
+        function selectNode(node) {
+            selectedNodeId = node.id;
+
+            // Open mobile inspector automatically
+            const inspector = document.getElementById("inspectorPanel");
+            inspector.classList.remove("translate-x-full");
+
+            // Find connected node IDs within current tab
+            const connectedIds = new Set([node.id]);
+            const connectedLinks = [];
+            graphData.links.forEach(l => {
+                if (!isLinkVisibleInTab(l)) return;
+                const sId = typeof l.source === "object" ? l.source.id : l.source;
+                const tId = typeof l.target === "object" ? l.target.id : l.target;
+                if (sId === node.id) {
+                    connectedIds.add(tId);
+                    connectedLinks.push(l);
+                } else if (tId === node.id) {
+                    connectedIds.add(sId);
+                    connectedLinks.push(l);
+                }
+            });
+
+            // Highlight connected nodes & dim unrelated ones
+            nodeElements
+                .style("display", d => isNodeVisibleInTab(d) ? "block" : "none")
+                .style("opacity", d => connectedIds.has(d.id) ? 1 : 0.16);
+
+            linkElements
+                .style("display", l => isLinkVisibleInTab(l) ? "block" : "none")
+                .attr("stroke", l => {
+                    const sId = typeof l.source === "object" ? l.source.id : l.source;
+                    const tId = typeof l.target === "object" ? l.target.id : l.target;
+                    return (sId === node.id || tId === node.id) ? (node.type === "rare" ? "#e879f9" : "#38bdf8") : "#475569";
+                })
+                .attr("stroke-opacity", l => {
+                    const sId = typeof l.source === "object" ? l.source.id : l.source;
+                    const tId = typeof l.target === "object" ? l.target.id : l.target;
+                    return (sId === node.id || tId === node.id) ? 0.95 : 0.08;
+                })
+                .attr("stroke-width", l => {
+                    const sId = typeof l.source === "object" ? l.source.id : l.source;
+                    const tId = typeof l.target === "object" ? l.target.id : l.target;
+                    return (sId === node.id || tId === node.id) ? 2.8 : 1;
+                });
+
+            linkLabels
+                .style("display", l => isLinkVisibleInTab(l) ? "block" : "none")
+                .attr("opacity", l => {
+                    const sId = typeof l.source === "object" ? l.source.id : l.source;
+                    const tId = typeof l.target === "object" ? l.target.id : l.target;
+                    return (sId === node.id || tId === node.id) ? 1 : 0;
+                });
+
+            renderInspector(node, connectedLinks);
+        }
+
+        function resetHighlight() {
+            selectedNodeId = null;
+            nodeElements
+                .style("display", d => isNodeVisibleInTab(d) ? "block" : "none")
+                .style("opacity", 1);
+            linkElements
+                .style("display", l => isLinkVisibleInTab(l) ? "block" : "none")
+                .attr("stroke", "#475569")
+                .attr("stroke-opacity", 0.5)
+                .attr("stroke-width", 1.5);
+            linkLabels
+                .style("display", l => isLinkVisibleInTab(l) ? "block" : "none")
+                .attr("opacity", 0);
+        }
+
+        // Click background to reset highlight
+        svg.on("click", () => {
+            if (activeSymptoms.size === 0) {
+                resetHighlight();
+            }
+        });
+
+        function renderInspector(node, connectedLinks) {
+            const badge = document.getElementById("nodeBadge");
+            const content = document.getElementById("inspectorContent");
+
+            const isDx = node.type === "diagnosis" || node.type === "rare";
+            const isRare = node.type === "rare";
+            badge.textContent = isRare ? `Rare Syndrome • ${node.domain}` : (isDx ? `Diagnosis • ${node.domain}` : `History / Exam Cue • ${node.domain}`);
+            badge.className = isRare
+                ? "px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/30"
+                : (isDx 
+                    ? "px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/30"
+                    : "px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-500/30");
+
+            const connectionsHtml = connectedLinks.map(l => {
+                const sNode = typeof l.source === "object" ? l.source : graphData.nodes.find(n => n.id === l.source);
+                const tNode = typeof l.target === "object" ? l.target : graphData.nodes.find(n => n.id === l.target);
+                const otherNode = sNode.id === node.id ? tNode : sNode;
+                const pillColor = otherNode.type === "rare"
+                    ? "border-fuchsia-500/40 bg-fuchsia-500/10 hover:bg-fuchsia-500/20 text-fuchsia-200"
+                    : (otherNode.type === "diagnosis" 
+                        ? "border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-200" 
+                        : "border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200");
+
+                return `
+                    <button onclick="jumpToNode('${otherNode.id}')" class="w-full text-left p-2.5 rounded-xl border ${pillColor} transition flex items-center justify-between gap-2 group">
+                        <div>
+                            <div class="text-xs font-bold">${otherNode.label}</div>
+                            <div class="text-[11px] opacity-80">Link: ${l.label}</div>
+                        </div>
+                        <span class="text-xs opacity-60 group-hover:translate-x-0.5 transition">→</span>
+                    </button>
+                `;
+            }).join("");
+
+            const criteriaHtml = node.criteria.map(c => `
+                <li class="flex items-start gap-2 text-xs text-slate-300 leading-relaxed">
+                    <span class="mt-1 w-1.5 h-1.5 rounded-full ${isRare ? 'bg-fuchsia-400' : (isDx ? 'bg-rose-400' : 'bg-sky-400')} shrink-0"></span>
+                    <span>${c}</span>
+                </li>
+            `).join("");
+
+            content.innerHTML = `
+                <div>
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                        <span class="text-[11px] font-mono text-slate-400 bg-slate-800 px-2 py-0.5 rounded">Proforma ${node.page}</span>
+                    </div>
+                    <h2 class="text-lg font-extrabold text-white leading-snug">${node.label}</h2>
+                    <p class="text-xs text-slate-300 mt-2 leading-relaxed">${node.summary}</p>
+                </div>
+
+                <div class="bg-slate-800/60 border border-slate-700/70 rounded-2xl p-3.5">
+                    <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+                        ${isDx ? "Key Clinical & Proforma Criteria" : "What to Ask & Look For"}
+                    </h4>
+                    <ul class="space-y-2">
+                        ${criteriaHtml}
+                    </ul>
+                </div>
+
+                <div>
+                    <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+                        ${isDx ? "Connected History & Exam Cues (" + connectedLinks.length + ")" : "Linked Differential Diagnoses (" + connectedLinks.length + ")"}
+                    </h4>
+                    <div class="space-y-2">
+                        ${connectionsHtml || '<p class="text-xs text-slate-500">Switch tabs to view additional syndrome links.</p>'}
+                    </div>
+                </div>
+            `;
+        }
+
+        // Global helper to jump to a node from Inspector buttons
+        window.jumpToNode = function(nodeId) {
+            const target = graphData.nodes.find(n => n.id === nodeId);
+            if (!target) return;
+
+            if (target.type === "rare" && currentTab !== "rare") {
+                document.getElementById("tabRareBtn").click();
+            }
+
+            selectNode(target);
+            svg.transition().duration(600).call(
+                zoom.transform,
+                d3.zoomIdentity.translate(width / 2 - target.x * 1.15, height / 2 - target.y * 1.15).scale(1.15)
+            );
+        };
+
+        // =========================================================================
+        // 5. TAB SWITCHING, SEARCH, DOMAIN FILTER & ZOOM CONTROLS
+        // =========================================================================
+        const tabCoreBtn = document.getElementById("tabCoreBtn");
+        const tabRareBtn = document.getElementById("tabRareBtn");
+        const tabTreatmentBtn = document.getElementById("tabTreatmentBtn");
+        const activeTabIndicator = document.getElementById("activeTabIndicator");
+        const canvasContainer = document.getElementById("canvasContainer");
+        const treatmentView = document.getElementById("treatmentView");
+        const inspectorPanel = document.getElementById("inspectorPanel");
+        const webControlsBar = document.getElementById("webControlsBar");
+
+        function setTabButtonStyles(activeBtn) {
+            tabCoreBtn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition whitespace-nowrap shrink-0";
+            tabRareBtn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap shrink-0";
+            tabTreatmentBtn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap shrink-0";
+
+            if (activeBtn === "core") {
+                tabCoreBtn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow transition whitespace-nowrap shrink-0";
+            } else if (activeBtn === "rare") {
+                tabRareBtn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-fuchsia-600 text-white shadow transition flex items-center gap-1.5 whitespace-nowrap shrink-0";
+            } else if (activeBtn === "treatment") {
+                tabTreatmentBtn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950 shadow transition flex items-center gap-1.5 whitespace-nowrap shrink-0";
+            }
+        }
+
+        // Enable horizontal mouse-wheel & touch scrolling on tab bars
+        ["mainTabsScroller", "txSymptomTabs"].forEach(id => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.addEventListener("wheel", (e) => {
+                if (e.deltaY !== 0) {
+                    e.preventDefault();
+                    el.scrollLeft += e.deltaY;
+                }
+            }, { passive: false });
+        });
+
+        function showWebWorkspace() {
+            treatmentView.classList.add("hidden");
+            canvasContainer.classList.remove("hidden");
+            inspectorPanel.classList.remove("hidden");
+            webControlsBar.classList.remove("hidden");
+        }
+
+        tabCoreBtn.addEventListener("click", () => {
+            currentTab = "core";
+            setTabButtonStyles("core");
+            showWebWorkspace();
+            activeTabIndicator.textContent = "Core View";
+            activeTabIndicator.className = "text-indigo-400 font-semibold";
+            resetHighlight();
+            simulation.alpha(0.45).restart();
+        });
+
+        tabRareBtn.addEventListener("click", () => {
+            currentTab = "rare";
+            setTabButtonStyles("rare");
+            showWebWorkspace();
+            activeTabIndicator.textContent = "Rare & Syndromic";
+            activeTabIndicator.className = "text-fuchsia-400 font-semibold";
+            resetHighlight();
+            simulation.alpha(0.45).restart();
+        });
+
+        tabTreatmentBtn.addEventListener("click", () => {
+            currentTab = "treatment";
+            setTabButtonStyles("treatment");
+            canvasContainer.classList.add("hidden");
+            inspectorPanel.classList.add("hidden");
+            webControlsBar.classList.add("hidden");
+            treatmentView.classList.remove("hidden");
+            renderTreatmentProtocol("fever");
+        });
+
+        const searchInput = document.getElementById("searchInput");
+        const categoryFilter = document.getElementById("categoryFilter");
+
+        function applyFilters() {
+            const term = searchInput.value.trim().toLowerCase();
+            const domain = categoryFilter.value;
+
+            if (!term && domain === "ALL") {
+                resetHighlight();
+                return;
+            }
+
+            const matchedIds = new Set();
+            graphData.nodes.forEach(n => {
+                if (!isNodeVisibleInTab(n)) return;
+                const domainMatch = domain === "ALL" || n.domain === domain;
+                const textMatch = !term ||
+                    n.label.toLowerCase().includes(term) ||
+                    n.summary.toLowerCase().includes(term) ||
+                    n.criteria.some(c => c.toLowerCase().includes(term));
+
+                if (domainMatch && textMatch) {
+                    matchedIds.add(n.id);
+                }
+            });
+
+            nodeElements
+                .style("display", d => isNodeVisibleInTab(d) ? "block" : "none")
+                .style("opacity", d => matchedIds.has(d.id) ? 1 : 0.14);
+
+            linkElements
+                .style("display", l => isLinkVisibleInTab(l) ? "block" : "none")
+                .attr("stroke-opacity", l => {
+                    const sId = typeof l.source === "object" ? l.source.id : l.source;
+                    const tId = typeof l.target === "object" ? l.target.id : l.target;
+                    return (matchedIds.has(sId) && matchedIds.has(tId)) ? 0.8 : 0.06;
+                });
+        }
+
+        searchInput.addEventListener("input", applyFilters);
+        categoryFilter.addEventListener("change", applyFilters);
+
+        document.getElementById("resetZoomBtn").addEventListener("click", () => {
+            searchInput.value = "";
+            categoryFilter.value = "ALL";
+            clearSymptoms();
+            resetHighlight();
+            svg.transition().duration(600).call(zoom.transform, d3.zoomIdentity);
+        });
+
+        document.getElementById("closeInspectorMobile").addEventListener("click", () => {
+            document.getElementById("inspectorPanel").classList.add("translate-x-full");
+        });
+
+        // Toggle / Minimize Legend Card
+        const toggleLegendBtn = document.getElementById("toggleLegendBtn");
+        const legendBody = document.getElementById("legendBody");
+        const toggleLegendLabel = document.getElementById("toggleLegendLabel");
+        const toggleLegendIcon = document.getElementById("toggleLegendIcon");
+        let isLegendMinimized = false;
+
+        toggleLegendBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            isLegendMinimized = !isLegendMinimized;
+            legendBody.classList.toggle("hidden", isLegendMinimized);
+            toggleLegendLabel.textContent = isLegendMinimized ? "Show" : "Hide";
+            toggleLegendIcon.style.transform = isLegendMinimized ? "rotate(180deg)" : "rotate(0deg)";
+        });
+
+        // Initial visibility setup
+        resetHighlight();
+
+        // =========================================================================
+        // 6. INTERACTIVE SYMPTOM BUILDER (DIFFERENTIAL TRIAGE ENGINE)
+        // =========================================================================
+        const triageCues = [
+            { id: "sym_sudden_fever", label: "Sudden high fever + rusty sputum", nodes: ["q_fever_pattern", "q_cough_sputum"], dx: ["dx_pneumonia"] },
+            { id: "sym_stepladder", label: "Step-ladder fever + pea-soup stools", nodes: ["q_fever_pattern", "q_stool_char"], dx: ["dx_typhoid"] },
+            { id: "sym_evening_tb", label: "Evening rise of temp + weight loss", nodes: ["q_fever_pattern", "q_cough_sputum"], dx: ["dx_tb"] },
+            { id: "sym_5ps", label: "Breathlessness triggered by 5 Ps / inhaler relief", nodes: ["q_breathlessness"], dx: ["dx_asthma"] },
+            { id: "sym_cyanosis_cry", label: "Cyanosis worsens on crying + forehead sweat", nodes: ["q_cyanosis_cry"], dx: ["dx_chd", "dx_digeorge"] },
+            { id: "sym_rice_water", label: "Profuse rice-water stools + sunken eyes", nodes: ["q_stool_char", "q_dehydration_feed"], dx: ["dx_cholera"] },
+            { id: "sym_rotavirus", label: "Watery diarrhoea in unimmunized bottle-fed infant", nodes: ["q_stool_char", "q_dehydration_feed"], dx: ["dx_rotavirus"] },
+            { id: "sym_jelly_stool", label: "Red-currant jelly stool + sausage mass (6m-1y)", nodes: ["q_stool_char"], dx: ["dx_intussusception"] },
+            { id: "sym_lemon_jaundice", label: "Lemon-yellow sclera + normal urine + pallor", nodes: ["q_jaundice_triad", "q_hepatitis_drugs"], dx: ["dx_haemolytic_jaundice"] },
+            { id: "sym_clay_stool", label: "Greenish sclera + clay stools + itching", nodes: ["q_jaundice_triad"], dx: ["dx_obstructive_jaundice"] },
+            { id: "sym_pem_oedema", label: "Pitting oedema + MAC <12.5 cm + weight <80%", nodes: ["q_diet_anthro"], dx: ["dx_pem"] },
+            { id: "sym_cp_milestones", label: "Delayed milestones + convulsions + no birth cry", nodes: ["q_milestones", "q_cp_cues"], dx: ["dx_cp"] },
+            { id: "sym_digeorge", label: "Cleft palate + micrognathia + low-set ears + CHD", nodes: ["q_craniofacial_cues", "q_cyanosis_cry"], dx: ["dx_digeorge", "dx_poland"] },
+            { id: "sym_downs", label: "Mongoloid slant + open fontanelle + clinodactyly", nodes: ["q_antenatal_exam", "q_limb_chest_cues"], dx: ["dx_downs"] },
+            { id: "sym_turner", label: "Webbed neck + low hairline + shield chest", nodes: ["q_limb_chest_cues", "q_antenatal_exam"], dx: ["dx_turner"] }
+        ];
+
+        const activeSymptoms = new Set();
+        const triageDrawer = document.getElementById("triageDrawer");
+        const triageChecklist = document.getElementById("triageChecklist");
+        const triageResults = document.getElementById("triageResults");
+        const selectedCountBadge = document.getElementById("selectedCountBadge");
+
+        // Render Checklist
+        triageCues.forEach(cue => {
+            const label = document.createElement("label");
+            label.className = "flex items-center gap-2.5 p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 cursor-pointer transition";
+            label.innerHTML = `
+                <input type="checkbox" value="${cue.id}" class="symptom-checkbox w-4 h-4 rounded accent-emerald-500">
+                <span class="text-slate-200 font-medium leading-tight">${cue.label}</span>
+            `;
+            triageChecklist.appendChild(label);
+        });
+
+        document.querySelectorAll(".symptom-checkbox").forEach(cb => {
+            cb.addEventListener("change", (e) => {
+                if (e.target.checked) activeSymptoms.add(e.target.value);
+                else activeSymptoms.delete(e.target.value);
+                updateTriageEvaluation();
+            });
+        });
+
+        function updateTriageEvaluation() {
+            if (activeSymptoms.size === 0) {
+                selectedCountBadge.classList.add("hidden");
+                triageResults.innerHTML = `<p class="text-xs text-slate-400 italic text-center py-2">Select clinical cues below to illuminate matching diagnoses on the web.</p>`;
+                resetHighlight();
+                return;
+            }
+
+            selectedCountBadge.textContent = activeSymptoms.size;
+            selectedCountBadge.classList.remove("hidden");
+
+            const dxScores = {};
+            const litNodeIds = new Set();
+
+            activeSymptoms.forEach(symId => {
+                const cue = triageCues.find(c => c.id === symId);
+                if (!cue) return;
+                cue.nodes.forEach(nId => litNodeIds.add(nId));
+                cue.dx.forEach(dId => {
+                    litNodeIds.add(dId);
+                    dxScores[dId] = (dxScores[dId] || 0) + 1;
+                });
+            });
+
+            // Auto-switch to Rare tab if a rare syndrome is top-matched and not visible
+            const ranked = Object.entries(dxScores)
+                .map(([id, score]) => ({ node: graphData.nodes.find(n => n.id === id), score }))
+                .sort((a, b) => b.score - a.score);
+
+            if (ranked.length > 0 && ranked[0].node.type === "rare" && currentTab !== "rare") {
+                tabRareBtn.click();
+            }
+
+            // Highlight web
+            nodeElements
+                .style("display", d => isNodeVisibleInTab(d) ? "block" : "none")
+                .style("opacity", d => litNodeIds.has(d.id) ? 1 : 0.14);
+
+            linkElements
+                .style("display", l => isLinkVisibleInTab(l) ? "block" : "none")
+                .attr("stroke", l => {
+                    const sId = typeof l.source === "object" ? l.source.id : l.source;
+                    const tId = typeof l.target === "object" ? l.target.id : l.target;
+                    return (litNodeIds.has(sId) && litNodeIds.has(tId)) ? "#10b981" : "#475569";
+                })
+                .attr("stroke-opacity", l => {
+                    const sId = typeof l.source === "object" ? l.source.id : l.source;
+                    const tId = typeof l.target === "object" ? l.target.id : l.target;
+                    return (litNodeIds.has(sId) && litNodeIds.has(tId)) ? 0.95 : 0.06;
+                })
+                .attr("stroke-width", l => {
+                    const sId = typeof l.source === "object" ? l.source.id : l.source;
+                    const tId = typeof l.target === "object" ? l.target.id : l.target;
+                    return (litNodeIds.has(sId) && litNodeIds.has(tId)) ? 2.6 : 1;
+                });
+
+            triageResults.innerHTML = `
+                <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-1.5">Top Matching Differentials</div>
+                <div class="space-y-1.5">
+                    ${ranked.map(item => `
+                        <button onclick="jumpToNode('${item.node.id}')" class="w-full text-left px-2.5 py-1.5 rounded-lg ${item.node.type === 'rare' ? 'bg-fuchsia-500/15 border-fuchsia-500/40' : 'bg-rose-500/15 border-rose-500/40'} hover:opacity-90 border flex items-center justify-between transition">
+                            <span class="text-xs font-bold ${item.node.type === 'rare' ? 'text-fuchsia-200' : 'text-rose-200'}">${item.node.label}</span>
+                            <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">${item.score} match${item.score > 1 ? 'es' : ''}</span>
+                        </button>
+                    `).join("")}
+                </div>
+            `;
+        }
+
+        function clearSymptoms() {
+            activeSymptoms.clear();
+            document.querySelectorAll(".symptom-checkbox").forEach(cb => cb.checked = false);
+            updateTriageEvaluation();
+        }
+
+        document.getElementById("toggleTriageBtn").addEventListener("click", () => {
+            triageDrawer.classList.toggle("hidden");
+        });
+        document.getElementById("closeTriageBtn").addEventListener("click", () => {
+            triageDrawer.classList.add("hidden");
+        });
+        document.getElementById("clearTriageBtn").addEventListener("click", clearSymptoms);
+
+        // Responsive Window Resize
+        window.addEventListener("resize", () => {
+            width = container.clientWidth;
+            height = container.clientHeight;
+            simulation.force("center", d3.forceCenter(width / 2, height / 2));
+            simulation.force("x", d3.forceX(width / 2).strength(0.05));
+            simulation.force("y", d3.forceY(height / 2).strength(0.05));
+            simulation.alpha(0.35).restart();
+        });
+
+        // =========================================================================
+        // 7. SYMPTOM-WISE TREATMENT PROTOCOLS (OP GHAI ESSENTIAL PEDIATRICS)
+        // =========================================================================
+        const opGhaiTreatments = {
+            fever: {
+                title: "Acute Febrile Illness & Sepsis",
+                chapter: "OP Ghai Ch. 10 (Infectious Diseases) & Ch. 19 (CNS)",
+                dangerSigns: [
+                    "Altered sensorium, lethargy, bulging anterior fontanelle, or neck stiffness (Meningitis)",
+                    "Non-blanching petechiae/purpura, cold extremities, CRT >3 sec (Septic / Dengue Shock)",
+                    "Persistent fever >=5 days with strawberry tongue, rash & conjunctivitis (Kawasaki Disease)"
+                ],
+                protocols: [
+                    {
+                        condition: "Symptomatic Fever & Febrile Seizures",
+                        badge: "First-Line Antipyretic",
+                        color: "amber",
+                        steps: [
+                            "Paracetamol: 10–15 mg/kg/dose PO/IV every 6 hrs (max 60 mg/kg/day). Avoid Aspirin (Reye syndrome risk except Kawasaki/Rheumatic).",
+                            "Tepid sponging with lukewarm water (28–30°C); avoid ice water or alcohol rubs.",
+                            "Acute Febrile Seizure (>5 min): IV Lorazepam 0.1 mg/kg or Intranasal Midazolam 0.2 mg/kg."
+                        ]
+                    },
+                    {
+                        condition: "Enteric Fever (Typhoid) & UTI",
+                        badge: "Bacterial Therapy",
+                        color: "sky",
+                        steps: [
+                            "Uncomplicated Typhoid: Oral Cefixime 20 mg/kg/day in 2 divided doses OR Azithromycin 20 mg/kg/day OD x 10–14 days.",
+                            "Complicated/Severe Typhoid: IV Ceftriaxone 75–100 mg/kg/day for 10–14 days.",
+                            "Acute Pyelonephritis / Febrile UTI: IV Ceftriaxone 75 mg/kg/day or Gentamicin 5 mg/kg/day x 10–14 days; perform renal USG."
+                        ]
+                    },
+                    {
+                        condition: "Acute Bacterial Meningitis & Tuberculosis",
+                        badge: "Critical / NTEP",
+                        color: "rose",
+                        steps: [
+                            "Bacterial Meningitis: IV Ceftriaxone 100 mg/kg/day + Vancomycin 60 mg/kg/day; IV Dexamethasone 0.15 mg/kg q6h x 2–4d before 1st antibiotic.",
+                            "Paediatric Tuberculosis (NTEP): 2HRZE (Isoniazid 10, Rifampicin 15, Pyrazinamide 35, Ethambutol 20 mg/kg) + 4HRE + Pyridoxine 10 mg/day.",
+                            "Kawasaki Disease: Single-dose IVIG 2 g/kg over 10–12 hrs + Aspirin 30–50 mg/kg/day till afebrile, then 3–5 mg/kg/day."
+                        ]
+                    }
+                ]
+            },
+            cough: {
+                title: "Cough, Fast Breathing & Stridor",
+                chapter: "OP Ghai Ch. 14 (Respiratory System) & IMNCI",
+                dangerSigns: [
+                    "Lower chest wall indrawing, grunting, nasal flaring, or head nodding",
+                    "Central cyanosis, SpO2 <90%, or inability to drink/breastfeed",
+                    "Inspiratory stridor at rest with drooling (Acute Epiglottitis / Severe Croup)"
+                ],
+                protocols: [
+                    {
+                        condition: "IMNCI Pneumonia (Fast Breathing Only)",
+                        badge: "Outpatient Care",
+                        color: "emerald",
+                        steps: [
+                            "Tachypnoea cutoffs: >=60/min (<2m), >=50/min (2–12m), >=40/min (1–5y).",
+                            "First-line: Oral Dispersible Amoxicillin 40 mg/kg/dose BD (80 mg/kg/day) for 5 days.",
+                            "Home care: Soothe throat with safe remedies, ensure hydration, review in 48 hours."
+                        ]
+                    },
+                    {
+                        condition: "Severe Pneumonia (Chest Indrawing / Danger Signs)",
+                        badge: "Inpatient Admission",
+                        color: "rose",
+                        steps: [
+                            "Humidified Oxygen via nasal prongs/hood to maintain SpO2 >=94%.",
+                            "First-line IV Antibiotics: IV Ampicillin 50 mg/kg q6h + IV Gentamicin 7.5 mg/kg OD (or IV Ceftriaxone 75–100 mg/kg/day).",
+                            "Add IV Cloxacillin if staphylococcal pneumonia (pneumatoceles / empyema) suspected."
+                        ]
+                    },
+                    {
+                        condition: "Acute Bronchial Asthma Exacerbation",
+                        badge: "Bronchodilator Protocol",
+                        color: "sky",
+                        steps: [
+                            "Nebulised Salbutamol: 0.15 mg/kg (min 2.5 mg) every 20 min x 3 doses in 1st hour (or MDI + spacer 4–8 puffs).",
+                            "Add Nebulised Ipratropium Bromide (250 mcg/dose) in moderate-to-severe attacks.",
+                            "Systemic Steroid: Oral Prednisolone 1–2 mg/kg/day (max 40 mg) x 3–5 days; IV Hydrocortisone if unable to take orally."
+                        ]
+                    }
+                ]
+            },
+            diarrhoea: {
+                title: "Acute Watery Diarrhoea & Dysentery",
+                chapter: "OP Ghai Ch. 12 (Gastrointestinal Tract) & WHO Plans A/B/C",
+                dangerSigns: [
+                    "Lethargy/unconsciousness, sunken eyes, absent tears, inability to drink",
+                    "Skin pinch goes back very slowly (>2 seconds) — Severe Dehydration",
+                    "Bilious vomiting + red-currant jelly stools + sausage mass (Intussusception)"
+                ],
+                protocols: [
+                    {
+                        condition: "Plan A (No Dehydration) & Plan B (Some Dehydration)",
+                        badge: "WHO ORS + Zinc",
+                        color: "emerald",
+                        steps: [
+                            "Plan A (Home): Low-osmolarity ORS (245 mOsm/L) after each loose stool: 50–100 mL (<2y), 100–200 mL (2–10y).",
+                            "Plan B (4-Hour Rehydration): 75 mL/kg ORS over 4 hours; reassess hydration status at 4 hrs.",
+                            "Zinc Supplementation (Mandatory): 20 mg elemental zinc OD x 14 days (10 mg OD if <6 months) + continue breastfeeding."
+                        ]
+                    },
+                    {
+                        condition: "Plan C (Severe Dehydration / Shock)",
+                        badge: "Emergency IV Fluids",
+                        color: "rose",
+                        steps: [
+                            "IV Ringer Lactate (100 mL/kg total): Infants (<12m) give 30 mL/kg over 1 hr, then 70 mL/kg over 5 hrs.",
+                            "Children (>=12m): Give 30 mL/kg over 30 min, then 70 mL/kg over 2.5 hrs.",
+                            "Start ORS (5 mL/kg/hr) as soon as child can drink; switch to Plan B/A once corrected."
+                        ]
+                    },
+                    {
+                        condition: "Dysentery, Cholera & Intussusception",
+                        badge: "Targeted Therapy",
+                        color: "amber",
+                        steps: [
+                            "Acute Bacillary Dysentery (Shigella): Oral Cefixime 8 mg/kg/day OR Azithromycin 10–20 mg/kg/day x 5 days.",
+                            "Cholera: Plan C IV fluids + single-dose Oral Azithromycin 20 mg/kg (or Doxycycline 2–4 mg/kg).",
+                            "Intussusception: NPO, NG tube suction, IV fluids, urgent ultrasound-guided hydrostatic saline/pneumatic reduction."
+                        ]
+                    }
+                ]
+            },
+            jaundice: {
+                title: "Jaundice & Acute Hepatic Failure",
+                chapter: "OP Ghai Ch. 13 (Liver & Biliary System)",
+                dangerSigns: [
+                    "Altered sensorium, irritability, or sleep-wake inversion (Hepatic Encephalopathy)",
+                    "Epistaxis, GI bleed, or INR >1.5 (Acute Liver Failure)",
+                    "Acholic clay-coloured stools persisting >2 weeks in a neonate (Biliary Atresia)"
+                ],
+                protocols: [
+                    {
+                        condition: "Acute Viral Hepatitis (HAV / HEV)",
+                        badge: "Supportive Care",
+                        color: "emerald",
+                        steps: [
+                            "No specific antiviral needed; bed rest during prodrome and high-calorie, low-fat palatable diet.",
+                            "Strictly avoid hepatotoxic drugs (Paracetamol, anti-TB drugs, herbal remedies).",
+                            "Monitor prothrombin time (INR), blood glucose, and sensorium daily."
+                        ]
+                    },
+                    {
+                        condition: "Cholestatic / Obstructive Jaundice",
+                        badge: "Biliary & Fat-Soluble Vits",
+                        color: "amber",
+                        steps: [
+                            "Ursodeoxycholic acid (UDCA): 15–20 mg/kg/day in 2 divided doses to promote choleresis.",
+                            "Fat-soluble vitamin supplementation: Vit A (5000–10000 IU/d), Vit D3 (800–1200 IU/d), Vit E (50 IU/d), Vit K1 (2.5–5 mg twice weekly).",
+                            "Biliary Atresia: Urgent Kasai portoenterostomy ideally before 60 days of age."
+                        ]
+                    },
+                    {
+                        condition: "Acute / Fulminant Liver Failure (ALF)",
+                        badge: "PICU Protocol",
+                        color: "rose",
+                        steps: [
+                            "Maintain euglycaemia with 10% Dextrose IV infusion (GIR 6–8 mg/kg/min).",
+                            "Encephalopathy: Oral/NG Lactulose (1–2 mL/kg/day to ensure 2–3 soft stools) + Rifaximin; head-end elevation 30°.",
+                            "IV Vitamin K1 (5–10 mg OD x 3d); FFP (10–15 mL/kg) only if active bleeding or invasive procedure; IV N-Acetylcysteine."
+                        ]
+                    }
+                ]
+            },
+            cyanosis: {
+                title: "Cyanosis, Hypercyanotic Spells & CCF",
+                chapter: "OP Ghai Ch. 16 (Cardiovascular System)",
+                dangerSigns: [
+                    "Sudden deepening cyanosis, hyperpnoea & limpness during crying (Tet Spell)",
+                    "Duct-dependent neonatal shock/cyanosis in 1st week of life (PGE1 emergency)",
+                    "Resting tachycardia, gallop rhythm, basal crepitations & tender hepatomegaly (CCF)"
+                ],
+                protocols: [
+                    {
+                        condition: "Hypercyanotic ('Tet') Spell Management",
+                        badge: "Emergency Stepwise Tx",
+                        color: "rose",
+                        steps: [
+                            "1. Calm the child & place in Knee-Chest position (increases systemic vascular resistance, reduces right-to-left shunt).",
+                            "2. High-flow humidified Oxygen + Subcutaneous/IV Morphine sulphate (0.1–0.2 mg/kg) to relieve infundibular spasm.",
+                            "3. IV Sodium Bicarbonate (1–2 mEq/kg) for acidosis + IV Propranolol (0.05–0.1 mg/kg slow IV); IV Phenylephrine if refractory."
+                        ]
+                    },
+                    {
+                        condition: "Congestive Cardiac Failure (CCF)",
+                        badge: "Decongestive Therapy",
+                        color: "sky",
+                        steps: [
+                            "Propped-up position (30–45°), humidified O2, fluid restriction (75–80% maintenance) & low-salt diet.",
+                            "Diuretics: IV/Oral Furosemide 1–2 mg/kg/dose + Spironolactone 1–2 mg/kg/day.",
+                            "Afterload reduction: Oral Enalapril 0.1–0.5 mg/kg/day; Digoxin (0.01 mg/kg/day maintenance) if systolic dysfunction."
+                        ]
+                    },
+                    {
+                        condition: "Acute Rheumatic Fever (ARF)",
+                        badge: "Secondary Prophylaxis",
+                        color: "amber",
+                        steps: [
+                            "Eradication: Single IM Benzathine Penicillin G (6,00,000 U if <=27 kg; 12,00,000 U if >27 kg) or Oral Penicillin V x 10d.",
+                            "Arthritis: Oral Aspirin 50–75 mg/kg/day; Severe Carditis: Oral Prednisolone 2 mg/kg/day x 2–3 wks with taper.",
+                            "Secondary Prophylaxis: IM Benzathine Penicillin every 21 days (minimum 5–10 yrs or till age 21/40)."
+                        ]
+                    }
+                ]
+            },
+            pem_cp: {
+                title: "Severe Malnutrition (SAM) & Cerebral Palsy",
+                chapter: "OP Ghai Ch. 6 (Nutrition) & Ch. 19 (Neurodevelopmental)",
+                dangerSigns: [
+                    "Blood glucose <54 mg/dL (Hypoglycaemia) or axillary temp <35°C (Hypothermia) in SAM",
+                    "Bilateral pitting oedema (Kwashiorkor) or MUAC <11.5 cm with poor appetite",
+                    "Status epilepticus or severe spastic contractures/feeding aspiration in CP"
+                ],
+                protocols: [
+                    {
+                        condition: "SAM Stabilization Phase (Days 1–7 — OP Ghai 10 Steps)",
+                        badge: "F-75 & Electrolyte Care",
+                        color: "rose",
+                        steps: [
+                            "1. Treat Hypoglycaemia (50 mL 10% Dextrose PO/NG or 5 mL/kg IV) & Hypothermia (Kangaroo care / warmer).",
+                            "2. Dehydration: Use ReSoMal (5 mL/kg q30min x 2h) — avoid standard IV fluids unless in shock (high Na+ precipitates CCF).",
+                            "3. Starter Diet: F-75 (75 kcal & 0.9 g protein/100 mL) at 100 kcal/kg/day + Empiric Ampicillin/Gentamicin. DO NOT give Iron in Week 1."
+                        ]
+                    },
+                    {
+                        condition: "SAM Rehabilitation Phase (Weeks 2–6)",
+                        badge: "Catch-Up Growth (F-100)",
+                        color: "emerald",
+                        steps: [
+                            "Transition to F-100 (100 kcal & 2.9 g protein/100 mL) once appetite returns and oedema subsides; advance to 150–200 kcal/kg/day.",
+                            "Start Elemental Iron (3 mg/kg/day) ONLY after infection is controlled and child is gaining weight.",
+                            "Daily micronutrients: Folic acid (1 mg/d), Zinc (2 mg/kg/d), Copper (0.3 mg/kg/d), Multivitamins."
+                        ]
+                    },
+                    {
+                        condition: "Cerebral Palsy Multidisciplinary Care",
+                        badge: "Neuro-Rehabilitation",
+                        color: "sky",
+                        steps: [
+                            "Early Physiotherapy (passive stretching, Bobath neurodevelopmental therapy) & Occupational therapy to prevent contractures.",
+                            "Spasticity Management: Oral Baclofen (0.5–2 mg/kg/day), Diazepam, or focal Botulinum Toxin-A injections for equinus/adductor spasm.",
+                            "Comorbidities: Levetiracetam/Valproate for seizures; GERD precautions & calorie-dense feeds for pseudobulbar dysphagia."
+                        ]
+                    }
+                ]
+            }
+        };
+
+        function renderTreatmentProtocol(key) {
+            const data = opGhaiTreatments[key];
+            if (!data) return;
+
+            // Update pill styling
+            document.querySelectorAll(".tx-pill").forEach(btn => {
+                if (btn.dataset.tx === key) {
+                    btn.className = "tx-pill px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 shadow transition whitespace-nowrap shrink-0";
+                } else {
+                    btn.className = "tx-pill px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white border border-slate-700 transition whitespace-nowrap shrink-0";
+                }
+            });
+
+            const container = document.getElementById("txProtocolContent");
+            const dangerHtml = data.dangerSigns.map(sign => `
+                <li class="flex items-start gap-2 text-xs text-rose-200">
+                    <span class="mt-1 w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0"></span>
+                    <span>${sign}</span>
+                </li>
+            `).join("");
+
+            const cardsHtml = data.protocols.map(p => {
+                const badgeStyles = {
+                    amber: "bg-amber-500/20 text-amber-300 border-amber-500/30",
+                    sky: "bg-sky-500/20 text-sky-300 border-sky-500/30",
+                    emerald: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
+                    rose: "bg-rose-500/20 text-rose-300 border-rose-500/30"
+                }[p.color] || "bg-slate-800 text-slate-300";
+
+                const stepsHtml = p.steps.map(step => `
+                    <li class="flex items-start gap-2.5 text-xs text-slate-200 leading-relaxed bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/80">
+                        <span class="mt-1 w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"></span>
+                        <span>${step}</span>
+                    </li>
+                `).join("");
+
+                return `
+                    <div class="bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-2xl p-4 flex flex-col justify-between shadow-lg">
+                        <div>
+                            <div class="flex items-center justify-between gap-2 mb-2.5">
+                                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${badgeStyles}">${p.badge}</span>
+                            </div>
+                            <h3 class="text-base font-extrabold text-white mb-3">${p.condition}</h3>
+                            <ul class="space-y-2">
+                                ${stepsHtml}
+                            </ul>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+
+            container.innerHTML = `
+                <div class="lg:col-span-3 bg-rose-950/35 border border-rose-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <div class="text-xs font-extrabold uppercase tracking-wider text-rose-400 flex items-center gap-1.5 mb-1">
+                            <span>⚠ Red-Flag Danger Signs (${data.chapter})</span>
+                        </div>
+                        <ul class="space-y-1 mt-1.5">
+                            ${dangerHtml}
+                        </ul>
+                    </div>
+                </div>
+                ${cardsHtml}
+            `;
+        }
+
+        document.querySelectorAll(".tx-pill").forEach(btn => {
+            btn.addEventListener("click", () => {
+                renderTreatmentProtocol(btn.dataset.tx);
+            });
+        });
+    </script>
+</body>
+</html>
+```
