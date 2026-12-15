@@ -10,6 +10,7 @@
     <style>
         body { font-family: 'Inter', sans-serif; background-color: #090d16; color: #f8fafc; overflow: hidden; user-select: none; }
         .canvas-bg { background-color: #090d16; background-image: radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.08), transparent 60%), radial-gradient(rgba(148, 163, 184, 0.12) 1px, transparent 1px); background-size: 100% 100%, 28px 28px; }
+        #webSvg { touch-action: none; }
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.6); }
         ::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.8); border-radius: 9999px; }
@@ -148,7 +149,34 @@ const simulation=d3.forceSimulation(graphData.nodes)
 svg.call(d3.zoom().scaleExtent([.3,2.8]).on("zoom",e=>root.attr("transform",e.transform)));
 const links=root.append("g").selectAll("line").data(graphData.links).join("line").attr("stroke","#475569").attr("stroke-opacity",.45).attr("stroke-width",1.5);
 const labels=root.append("g").selectAll("text").data(graphData.links).join("text").attr("text-anchor","middle").attr("font-size","9px").attr("fill","#cbd5e1").attr("opacity",0).text(d=>d.label);
-const nodes=root.append("g").selectAll("g").data(graphData.nodes).join("g").attr("class","node-group").call(d3.drag().on("start",(e,d)=>{if(!e.active)simulation.alphaTarget(.3).restart();d.fx=d.x;d.fy=d.y;}).on("drag",(e,d)=>{d.fx=e.x;d.fy=e.y;}).on("end",(e,d)=>{if(!e.active)simulation.alphaTarget(0);d.fx=null;d.fy=null;})).on("click",(e,d)=>{e.stopPropagation();selectNode(d);});
+let isDraggingNode=false;
+let dragStartPos={x:0,y:0};
+const nodes=root.append("g").selectAll("g").data(graphData.nodes).join("g").attr("class","node-group")
+    .call(d3.drag()
+        .on("start",(e,d)=>{
+            isDraggingNode=false;
+            dragStartPos={x:e.x,y:e.y};
+            if(!e.active)simulation.alphaTarget(.3).restart();
+            d.fx=d.x;
+            d.fy=d.y;
+        })
+        .on("drag",(e,d)=>{
+            if(Math.hypot(e.x-dragStartPos.x,e.y-dragStartPos.y)>6)isDraggingNode=true;
+            d.fx=e.x;
+            d.fy=e.y;
+        })
+        .on("end",(e,d)=>{
+            if(!e.active)simulation.alphaTarget(0);
+            d.fx=null;
+            d.fy=null;
+            if(!isDraggingNode)selectNode(d);
+            setTimeout(()=>{isDraggingNode=false;},60);
+        }))
+    .on("click",(e,d)=>{
+        if(e.defaultPrevented)return;
+        e.stopPropagation();
+        selectNode(d);
+    });
 nodes.append("circle").attr("r",d=>radius(d)+ (d.type==="group"?8:6)).attr("fill",d=>d.type==="group"?"rgba(45,212,191,.12)":"none").attr("stroke",d=>colors[d.type]).attr("stroke-dasharray",d=>d.type==="group"?"5,3":"3,3");
 nodes.append("circle").attr("class","node-circle").attr("r",radius).attr("fill",d=>colors[d.type]).attr("stroke","#0f172a").attr("stroke-width",2);
 nodes.append("text").attr("text-anchor","middle").attr("dy",".35em").attr("font-size",d=>d.type==="group"?"10px":"9px").attr("font-weight",800).attr("fill","#090d16").style("pointer-events","none").text(d=>d.type==="group"?"GRP":d.type==="rare"?"Rx":d.type==="diagnosis"?"Dx":"?");
@@ -189,7 +217,7 @@ document.getElementById("searchInput").addEventListener("input",applyFilters);
 document.querySelectorAll(".domain-pill").forEach(b=>b.onclick=()=>{activeDomain=b.dataset.domain;document.querySelectorAll(".domain-pill").forEach(x=>x.classList.toggle("active",x===b));applyFilters();});
 document.querySelectorAll(".tx-cat-btn").forEach(b=>b.onclick=()=>{renderTreatments(b.dataset.txCat);document.querySelectorAll(".tx-cat-btn").forEach(x=>x.classList.toggle("active",x===b));});
 document.getElementById("resetViewBtn").onclick=()=>{selectedNodeId=null;activeDomain="ALL";document.getElementById("searchInput").value="";applyFilters();};
-svg.on("click",()=>{selectedNodeId=null;applyFilters();});
+svg.on("click",event=>{if(event.target===svg.node()&&!isDraggingNode){selectedNodeId=null;applyFilters();}});
 document.getElementById("toggleLegendBtn").onclick=()=>{const body=document.getElementById("legendBody");body.classList.toggle("hidden");document.getElementById("toggleLegendBtn").textContent=body.classList.contains("hidden")?"Show":"Hide";};
 
 const triageCues=[
